@@ -1,0 +1,40 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.nordreg/nordinvoice-mcp",
+  "title": "NordInvoice",
+  "description": "Validate, look up, generate and send Peppol e-invoices (UBL, XRechnung, NLCIUS, ZUGFeRD).",
+  "websiteUrl": "https://nordinvoice.com",
+  "repository": {
+    "url": "https://github.com/nordreg/nordinvoice-mcp",
+    "source": "github"
+  },
+  "version": "0.1.1",
+  "packages": [
+    {
+      "registryType": "npm",
+      "registryBaseUrl": "https://registry.npmjs.org",
+      "identifier": "nordinvoice-mcp",
+      "version": "0.1.1",
+      "transport": {
+        "type": "stdio"
+      },
+      "environmentVariables": [
+        {
+          "name": "NORDINVOICE_API_KEY",
+          "description": "NordInvoice API key: nord_test_… (free sandbox) or nord_live_…, from nordinvoice.com/dashboard",
+          "isRequired": true,
+          "isSecret": true,
+          "format": "string"
+        },
+        {
+          "name": "NORDINVOICE_LANGUAGE",
+          "description": "Language of API messages: en, de or nl",
+          "isRequired": false,
+          "format": "string",
+          "default": "en",
+          "choices": ["en", "de", "nl"]
+        }
+      ]
+    }
+  ]
+}
