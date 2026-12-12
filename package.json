@@ -1,0 +1,48 @@
+{
+  "name": "nordinvoice-mcp",
+  "version": "0.1.0",
+  "description": "MCP server for NordInvoice: let Claude, Cursor and other AI assistants validate e-invoices, check Peppol receivers and look up GLNs.",
+  "license": "MIT",
+  "author": "NordInvoice <hello@nordinvoice.com>",
+  "homepage": "https://nordinvoice.com",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/nordreg/nordinvoice-mcp.git"
+  },
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "peppol",
+    "e-invoicing",
+    "ubl",
+    "xrechnung",
+    "gln",
+    "nordinvoice"
+  ],
+  "type": "module",
+  "bin": {
+    "nordinvoice-mcp": "dist/index.js"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json && node -e \"require('fs').chmodSync('dist/index.js', 0o755)\"",
+    "test": "npm run build && node --test test/*.test.js",
+    "prepublishOnly": "npm run build"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "nordinvoice": "^0.3.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^5.9.3"
+  }
+}
