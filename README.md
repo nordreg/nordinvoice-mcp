@@ -25,9 +25,40 @@ With a `nord_test_` key everything goes to the NordInvoice sandbox and no real b
 
 ## Setup
 
-You need Node.js 18 or newer and an API key from [nordinvoice.com/dashboard](https://nordinvoice.com/dashboard). Start with a free `nord_test_` sandbox key.
+You need an API key from [nordinvoice.com/dashboard](https://nordinvoice.com/dashboard). Start with a free `nord_test_` sandbox key.
 
-### Claude Desktop
+There are two ways to connect. Both offer the same ten tools.
+
+### Hosted: nothing to install
+
+Point your assistant at `https://nordinvoice.com/mcp` and send your key as a Bearer token. Files are passed as content instead of paths (XML text, or a PDF as base64).
+
+Claude Code:
+
+```bash
+claude mcp add --transport http nordinvoice https://nordinvoice.com/mcp --header "Authorization: Bearer nord_test_..."
+```
+
+Cursor (`~/.cursor/mcp.json`):
+
+```json
+{
+  "mcpServers": {
+    "nordinvoice": {
+      "url": "https://nordinvoice.com/mcp",
+      "headers": { "Authorization": "Bearer nord_test_..." }
+    }
+  }
+}
+```
+
+Your key is passed to the NordInvoice API on every call and never stored by the MCP server.
+
+### Local: runs on your machine
+
+Needs Node.js 18 or newer. Tools can read and write local files directly.
+
+#### Claude Desktop
 
 Settings → Developer → Edit Config, then add:
 
@@ -45,13 +76,13 @@ Settings → Developer → Edit Config, then add:
 
 Restart Claude Desktop.
 
-### Claude Code
+#### Claude Code
 
 ```bash
 claude mcp add nordinvoice --env NORDINVOICE_API_KEY=nord_test_... -- npx -y nordinvoice-mcp
 ```
 
-### Cursor
+#### Cursor
 
 Add the same `mcpServers` block as for Claude Desktop to `~/.cursor/mcp.json`.
 
@@ -62,7 +93,7 @@ Add the same `mcpServers` block as for Claude Desktop to `~/.cursor/mcp.json`.
 - "Check invoice.xml against XRechnung."
 - "Make an invoice to Acme BV for 2 hours of consulting at 50 euro, 21% VAT. Don't send it."
 
-## Settings
+## Settings (local)
 
 | Variable | Default | |
 |---|---|---|

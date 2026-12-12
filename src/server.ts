@@ -7,7 +7,7 @@ import { z } from 'zod'
 import { invoiceDraft } from './draft.js'
 import { confirmationCode, idempotencyKey, preview } from './send.js'
 
-export const VERSION = '0.1.1'
+export const VERSION = '0.1.2'
 
 const PROFILES = [
   'peppol-invoice',
@@ -25,6 +25,8 @@ const PROFILES = [
 
 /** Upper bound for a file read from disk; the API refuses larger uploads anyway. */
 const MAX_FILE_BYTES = 10 * 1024 * 1024
+/** 10 MB of file as base64 (4/3 larger), for the hosted server where files arrive inline. */
+const MAX_BASE64 = Math.ceil((MAX_FILE_BYTES * 4) / 3) + 4
 /** Enough findings for the assistant to act on without flooding its context. */
 const MAX_ISSUES = 50
 
@@ -60,8 +62,19 @@ async function readLocalFile(path: string): Promise<{ content: Uint8Array; filen
  * Builds the MCP server. The client is passed in so tests can point it at a
  * fake API; null means no key was configured and every tool says how to fix it.
  */
-export function createServer(client: NordInvoice | null, opts: { sandbox?: boolean } = {}): McpServer {
+export interface ServerOptions {
+  /** True for nord_test_ keys: send results say nothing reaches a real buyer. */
+  sandbox?: boolean
+  /**
+   * True when hosted at nordinvoice.com/mcp: there is no local disk, so tools take
+   * file contents instead of paths and generate_invoice returns the XML instead of saving it.
+   */
+  remote?: boolean
+}
+
+export function createServer(client: NordInvoice | null, opts: ServerOptions = {}): McpServer {
   const sandbox = opts.sandbox ?? false
+  const remote = opts.remote ?? false
   const server = new McpServer({ name: 'nordinvoice', version: VERSION })
 
   const run = async (work: (nord: NordInvoice) => Promise<CallToolResult>): Promise<CallToolResult> => {
@@ -73,42 +86,65 @@ export function createServer(client: NordInvoice | null, opts: { sandbox?: boole
     }
   }
 
-  server.registerTool(
-    'validate_invoice',
-    {
-      title: 'Validate an e-invoice',
-      description:
-        'Checks a UBL or CII e-invoice (XML) against the official rules of a profile: Peppol BIS 3.0, ' +
-        'XRechnung, NLCIUS (SI-UBL), EN 16931 or ZUGFeRD. Pass either the XML text or a path to a local ' +
-        'XML file. Returns valid/invalid plus each error and warning with its rule id and location. ' +
-        'Nothing is sent anywhere; this only checks.',
-      inputSchema: {
-        xml: z.string().min(1).optional().describe('The invoice XML itself. Use this or file_path.'),
-        file_path: z.string().min(1).optional().describe('Absolute path to a local .xml invoice file. Use this or xml.'),
-        profile: z
-          .enum(PROFILES)
-          .default('peppol-invoice')
-          .describe('Rule set to check against. Peppol for cross-border B2B, xrechnung for German public buyers, nlcius for Dutch.'),
+  const validate = async (nord: NordInvoice, file: { content: string | Uint8Array; filename: string }, profile: Profile) => {
+    const outcome = await nord.validate.file(file, profile)
+    const shown = outcome.issues.slice(0, MAX_ISSUES)
+    return json({
+      valid: outcome.valid,
+      profile: outcome.profileName,
+      ruleSetVersion: outcome.ruleSetVersion,
+      errorCount: outcome.errorCount,
+      warningCount: outcome.warningCount,
+      issues: shown,
+      ...(outcome.issues.length > shown.length ? { issuesOmitted: outcome.issues.length - shown.length } : {}),
+    })
+  }
+  const validateIntro =
+    'Checks a UBL or CII e-invoice (XML) against the official rules of a profile: Peppol BIS 3.0, ' +
+    'XRechnung, NLCIUS (SI-UBL), EN 16931 or ZUGFeRD. '
+  const validateOutro =
+    'Returns valid/invalid plus each error and warning with its rule id and location. ' +
+    'Nothing is sent anywhere; this only checks.'
+  const profileField = z
+    .enum(PROFILES)
+    .default('peppol-invoice')
+    .describe('Rule set to check against. Peppol for cross-border B2B, xrechnung for German public buyers, nlcius for Dutch.')
+
+  if (remote) {
+    server.registerTool(
+      'validate_invoice',
+      {
+        title: 'Validate an e-invoice',
+        description: validateIntro + 'Pass the XML text. ' + validateOutro,
+        inputSchema: {
+          xml: z.string().min(1).describe('The invoice XML itself.'),
+          profile: profileField,
+        },
+        annotations: { readOnlyHint: true, openWorldHint: true },
       },
-      annotations: { readOnlyHint: true, openWorldHint: true },
-    },
-    async ({ xml, file_path, profile }) =>
-      run(async (nord) => {
-        if (!xml === !file_path) return text('Give exactly one of xml or file_path.', true)
-        const file = file_path ? await readLocalFile(file_path) : { content: xml!, filename: 'invoice.xml' }
-        const outcome = await nord.validate.file(file, profile)
-        const shown = outcome.issues.slice(0, MAX_ISSUES)
-        return json({
-          valid: outcome.valid,
-          profile: outcome.profileName,
-          ruleSetVersion: outcome.ruleSetVersion,
-          errorCount: outcome.errorCount,
-          warningCount: outcome.warningCount,
-          issues: shown,
-          ...(outcome.issues.length > shown.length ? { issuesOmitted: outcome.issues.length - shown.length } : {}),
-        })
-      }),
-  )
+      async ({ xml, profile }) => run((nord) => validate(nord, { content: xml, filename: 'invoice.xml' }, profile)),
+    )
+  } else {
+    server.registerTool(
+      'validate_invoice',
+      {
+        title: 'Validate an e-invoice',
+        description: validateIntro + 'Pass either the XML text or a path to a local XML file. ' + validateOutro,
+        inputSchema: {
+          xml: z.string().min(1).optional().describe('The invoice XML itself. Use this or file_path.'),
+          file_path: z.string().min(1).optional().describe('Absolute path to a local .xml invoice file. Use this or xml.'),
+          profile: profileField,
+        },
+        annotations: { readOnlyHint: true, openWorldHint: true },
+      },
+      async ({ xml, file_path, profile }) =>
+        run(async (nord) => {
+          if (!xml === !file_path) return text('Give exactly one of xml or file_path.', true)
+          const file = file_path ? await readLocalFile(file_path) : { content: xml!, filename: 'invoice.xml' }
+          return validate(nord, file, profile)
+        }),
+    )
+  }
 
   server.registerTool(
     'check_peppol_participant',
@@ -189,72 +225,113 @@ export function createServer(client: NordInvoice | null, opts: { sandbox?: boole
       }),
   )
 
-  server.registerTool(
-    'generate_invoice',
-    {
-      title: 'Generate an e-invoice',
-      description:
-        'Turns invoice data (seller, buyer, lines) into a valid UBL e-invoice and checks it against the ' +
-        'chosen profile in the same step. Use a creditnote profile for a credit note. Returns the ' +
-        'validation result and the XML, or saves the XML to output_path. Nothing is sent to the buyer. ' +
-        'Take the seller from get_my_companies.',
-      inputSchema: {
-        draft: invoiceDraft,
-        profile: z.enum(PROFILES).default('peppol-invoice'),
-        output_path: z
-          .string()
-          .min(1)
-          .optional()
-          .describe('Absolute path of a new .xml file to save the invoice to. An existing file is never overwritten.'),
-      },
-      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
-    },
-    async ({ draft, profile, output_path }) =>
-      run(async (nord) => {
-        const result = await nord.generate(draft, profile)
-        const validation = {
-          valid: result.validation.valid,
-          readyToSend: result.readyToSend,
-          errorCount: result.validation.errorCount,
-          warningCount: result.validation.warningCount,
-          issues: result.validation.issues.slice(0, MAX_ISSUES),
+  const generateDescription =
+    'Turns invoice data (seller, buyer, lines) into a valid UBL e-invoice and checks it against the ' +
+    'chosen profile in the same step. Use a creditnote profile for a credit note. Returns the ' +
+    'validation result and the XML' +
+    (remote ? '' : ', or saves the XML to output_path') +
+    '. Nothing is sent to the buyer. Take the seller from get_my_companies.'
+  const generate = async (nord: NordInvoice, draft: z.infer<typeof invoiceDraft>, profile: Profile, outputPath?: string) => {
+    const result = await nord.generate(draft, profile)
+    const validation = {
+      valid: result.validation.valid,
+      readyToSend: result.readyToSend,
+      errorCount: result.validation.errorCount,
+      warningCount: result.validation.warningCount,
+      issues: result.validation.issues.slice(0, MAX_ISSUES),
+    }
+    if (outputPath && result.xml) {
+      try {
+        await writeFile(outputPath, result.xml, { flag: 'wx' })
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException).code === 'EEXIST') {
+          return text(`${outputPath} already exists; choose a new file name.`, true)
         }
-        if (output_path && result.xml) {
-          try {
-            await writeFile(output_path, result.xml, { flag: 'wx' })
-          } catch (err) {
-            if ((err as NodeJS.ErrnoException).code === 'EEXIST') {
-              return text(`${output_path} already exists; choose a new file name.`, true)
-            }
-            throw err
-          }
-          return json({ ...validation, savedTo: output_path })
-        }
-        return json({ ...validation, xml: result.xml })
-      }),
-  )
+        throw err
+      }
+      return json({ ...validation, savedTo: outputPath })
+    }
+    return json({ ...validation, xml: result.xml })
+  }
+  const generateAnnotations = { readOnlyHint: false, destructiveHint: false, openWorldHint: true }
 
-  server.registerTool(
-    'extract_invoice',
-    {
-      title: 'Read an invoice PDF',
-      description:
-        'Reads a PDF, PNG or JPEG invoice from disk and returns its data (number, dates, buyer, lines) ' +
-        'as structured fields, ready to complete and pass to generate_invoice. Fields listed in ' +
-        'lowConfidence should be checked with the user. Uses one AI extraction from the plan\'s monthly quota.',
-      inputSchema: {
-        file_path: z.string().min(1).describe('Absolute path to a local .pdf, .png or .jpg file.'),
+  if (remote) {
+    server.registerTool(
+      'generate_invoice',
+      {
+        title: 'Generate an e-invoice',
+        description: generateDescription,
+        inputSchema: { draft: invoiceDraft, profile: z.enum(PROFILES).default('peppol-invoice') },
+        annotations: generateAnnotations,
       },
-      annotations: { readOnlyHint: true, openWorldHint: true },
-    },
-    async ({ file_path }) =>
-      run(async (nord) => {
-        if (!['.pdf', '.png', '.jpg', '.jpeg'].includes(extname(file_path).toLowerCase())) {
-          return text('Only .pdf, .png, .jpg and .jpeg files can be read.', true)
-        }
-        return json(await nord.extract(await readLocalFile(file_path)))
-      }),
-  )
+      async ({ draft, profile }) => run((nord) => generate(nord, draft, profile)),
+    )
+  } else {
+    server.registerTool(
+      'generate_invoice',
+      {
+        title: 'Generate an e-invoice',
+        description: generateDescription,
+        inputSchema: {
+          draft: invoiceDraft,
+          profile: z.enum(PROFILES).default('peppol-invoice'),
+          output_path: z
+            .string()
+            .min(1)
+            .optional()
+            .describe('Absolute path of a new .xml file to save the invoice to. An existing file is never overwritten.'),
+        },
+        annotations: generateAnnotations,
+      },
+      async ({ draft, profile, output_path }) => run((nord) => generate(nord, draft, profile, output_path)),
+    )
+  }
+
+  const EXTRACTABLE = ['.pdf', '.png', '.jpg', '.jpeg']
+  const extractDescription = (source: string) =>
+    `Reads a PDF, PNG or JPEG invoice ${source} and returns its data (number, dates, buyer, lines) ` +
+    'as structured fields, ready to complete and pass to generate_invoice. Fields listed in ' +
+    "lowConfidence should be checked with the user. Uses one AI extraction from the plan's monthly quota."
+  const notExtractable = () => text('Only .pdf, .png, .jpg and .jpeg files can be read.', true)
+
+  if (remote) {
+    server.registerTool(
+      'extract_invoice',
+      {
+        title: 'Read an invoice PDF',
+        description: extractDescription('sent as base64'),
+        inputSchema: {
+          file_base64: z.string().min(1).max(MAX_BASE64).describe('The file content, base64 encoded (at most 10 MB).'),
+          filename: z.string().min(1).describe('Original file name with extension, e.g. invoice.pdf.'),
+        },
+        annotations: { readOnlyHint: true, openWorldHint: true },
+      },
+      async ({ file_base64, filename }) =>
+        run(async (nord) => {
+          if (!EXTRACTABLE.includes(extname(filename).toLowerCase())) return notExtractable()
+          const content = Buffer.from(file_base64, 'base64')
+          if (content.length === 0) return text('file_base64 is not valid base64.', true)
+          return json(await nord.extract({ content, filename: basename(filename) }))
+        }),
+    )
+  } else {
+    server.registerTool(
+      'extract_invoice',
+      {
+        title: 'Read an invoice PDF',
+        description: extractDescription('from disk'),
+        inputSchema: {
+          file_path: z.string().min(1).describe('Absolute path to a local .pdf, .png or .jpg file.'),
+        },
+        annotations: { readOnlyHint: true, openWorldHint: true },
+      },
+      async ({ file_path }) =>
+        run(async (nord) => {
+          if (!EXTRACTABLE.includes(extname(file_path).toLowerCase())) return notExtractable()
+          return json(await nord.extract(await readLocalFile(file_path)))
+        }),
+    )
+  }
 
   server.registerTool(
     'check_vat',

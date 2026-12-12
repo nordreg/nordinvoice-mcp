@@ -22,7 +22,7 @@ export async function startFakeApi() {
       const url = new URL(req.url, 'http://fake')
       requests.push({ method: req.method, path: url.pathname, query: Object.fromEntries(url.searchParams), headers: req.headers, body })
       const send = (status, value) => { res.statusCode = status; res.setHeader('content-type', 'application/json'); res.end(JSON.stringify(value)) }
-      if (req.headers.authorization !== 'Bearer nord_test_fake' && req.headers.authorization !== 'Bearer nord_live_fake') {
+      if (!/^Bearer nord_(test|live)_fake[0-9]*$/.test(req.headers.authorization ?? '')) {
         return send(401, { code: 'error.auth.invalid', error: 'Invalid API key' })
       }
       switch (url.pathname) {
