@@ -4,8 +4,13 @@
  * Every request carries its own NordInvoice API key as a Bearer token; the key is
  * passed straight to the API and never stored, so quotas, sandbox rules and
  * permissions are exactly those of the key.
+ *
+ * Without a usable key the answer is a 401 that points to the OAuth discovery
+ * document (RFC 9728), so claude.ai, ChatGPT and other clients can offer
+ * "Sign in with NordInvoice" instead of asking for a pasted key.
  */
 import { AsyncLocalStorage } from 'node:async_hooks'
+import { createHash } from 'node:crypto'
 import { createServer as createHttpServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
 import { NordInvoice } from 'nordinvoice'
@@ -24,6 +29,12 @@ const API_URL = process.env.NORDINVOICE_API_URL || 'https://nordinvoice.com'
 /** A 10 MB file as base64 plus the JSON around it. */
 const MAX_BODY_BYTES = 15 * 1024 * 1024
 const KEY_PATTERN = /^nord_(live|test)_[A-Za-z0-9_-]{8,200}$/
+/** Where clients learn how to sign in: the public site, whatever API_URL points to. */
+const PUBLIC_URL = (process.env.NORDINVOICE_PUBLIC_URL || 'https://nordinvoice.com').replace(/\/$/, '')
+const RESOURCE_METADATA = `${PUBLIC_URL}/.well-known/oauth-protected-resource/mcp`
+/** A key the API accepted is not asked about again for this long. */
+const KEY_CHECK_TTL_MS = 60_000
+const KEY_CACHE_LIMIT = 10_000
 
 /**
  * The API limits anonymous traffic per caller IP. Every hosted call leaves from this
@@ -70,6 +81,40 @@ function rpcError(res: ServerResponse, status: number, message: string, extraHea
   res.end(JSON.stringify({ jsonrpc: '2.0', error: { code: -32000, message }, id: null }))
 }
 
+function unauthorized(res: ServerResponse, message: string, invalidToken: boolean): void {
+  const error = invalidToken ? ', error="invalid_token"' : ''
+  rpcError(res, 401, message, {
+    'WWW-Authenticate': `Bearer realm="nordinvoice", resource_metadata="${RESOURCE_METADATA}"${error}`,
+  })
+}
+
+/**
+ * A revoked key (the customer disconnected the assistant on the API keys page) must
+ * answer 401 at the HTTP level, so the client signs in again instead of showing a
+ * tool error on every call. Accepted keys are remembered briefly, by hash only.
+ */
+const acceptedKeys = new Map<string, number>()
+
+async function keyRejected(apiKey: string): Promise<boolean> {
+  const id = createHash('sha256').update(apiKey).digest('hex')
+  const until = acceptedKeys.get(id)
+  if (until !== undefined && until > Date.now()) return false
+  try {
+    const response = await fetch(`${API_URL}/api/v1/usage`, { headers: { Authorization: `Bearer ${apiKey}` } })
+    if (response.status === 401) {
+      acceptedKeys.delete(id)
+      return true
+    }
+    if (response.ok) {
+      if (acceptedKeys.size >= KEY_CACHE_LIMIT) acceptedKeys.clear()
+      acceptedKeys.set(id, Date.now() + KEY_CHECK_TTL_MS)
+    }
+  } catch {
+    // API unreachable: let the request through, the tool call reports the real problem
+  }
+  return false
+}
+
 function readBody(req: IncomingMessage): Promise<string | null> {
   return new Promise((resolve, reject) => {
     const chunks: Buffer[] = []
@@ -96,13 +141,15 @@ async function handleMcp(req: IncomingMessage, res: ServerResponse): Promise<voi
   const auth = req.headers.authorization ?? ''
   const apiKey = auth.startsWith('Bearer ') ? auth.slice(7).trim() : ''
   if (!KEY_PATTERN.test(apiKey)) {
-    return rpcError(
+    return unauthorized(
       res,
-      401,
-      'Missing or malformed NordInvoice API key. Send it as "Authorization: Bearer nord_test_…"; ' +
-        'get a free sandbox key at https://nordinvoice.com/dashboard.',
-      { 'WWW-Authenticate': 'Bearer realm="nordinvoice"' },
+      'Missing or malformed NordInvoice API key. Sign in with NordInvoice, or send a key as ' +
+        '"Authorization: Bearer nord_test_…"; get a free sandbox key at https://nordinvoice.com/dashboard.',
+      apiKey !== '',
     )
+  }
+  if (await callerIp.run(clientIp(req), () => keyRejected(apiKey))) {
+    return unauthorized(res, 'This NordInvoice API key is not valid (revoked or unknown). Sign in again.', true)
   }
 
   const raw = await readBody(req)

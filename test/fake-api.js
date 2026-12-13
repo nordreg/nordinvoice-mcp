@@ -26,6 +26,8 @@ export async function startFakeApi() {
         return send(401, { code: 'error.auth.invalid', error: 'Invalid API key' })
       }
       switch (url.pathname) {
+        case '/api/v1/usage':
+          return send(200, { account: 'Fake BV', plan: 'TEAM' })
         case '/api/validate':
           return send(200, report(!body.includes('MISSING_NUMBER')))
         case '/api/v1/participants/verify':

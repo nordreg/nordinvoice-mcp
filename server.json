@@ -8,13 +8,29 @@
     "url": "https://github.com/nordreg/nordinvoice-mcp",
     "source": "github"
   },
-  "version": "0.1.2",
+  "icons": [
+    {
+      "src": "https://nordinvoice.com/icon-512.png",
+      "mimeType": "image/png",
+      "sizes": [
+        "512x512"
+      ]
+    },
+    {
+      "src": "https://nordinvoice.com/favicon.svg",
+      "mimeType": "image/svg+xml",
+      "sizes": [
+        "any"
+      ]
+    }
+  ],
+  "version": "0.1.3",
   "packages": [
     {
       "registryType": "npm",
       "registryBaseUrl": "https://registry.npmjs.org",
       "identifier": "nordinvoice-mcp",
-      "version": "0.1.2",
+      "version": "0.1.3",
       "transport": {
         "type": "stdio"
       },
@@ -48,8 +64,8 @@
       "headers": [
         {
           "name": "Authorization",
-          "description": "Your NordInvoice API key as \"Bearer nord_test_…\" (free sandbox) or \"Bearer nord_live_…\", from nordinvoice.com/dashboard",
-          "isRequired": true,
+          "description": "Optional. Clients that support sign-in (claude.ai, ChatGPT, Claude Code) connect with \"Sign in with NordInvoice\" and need no key. Otherwise send your API key as \"Bearer nord_test_…\" (free sandbox) or \"Bearer nord_live_…\", from nordinvoice.com/dashboard",
+          "isRequired": false,
           "isSecret": true,
           "format": "string",
           "value": "Bearer {api_key}",

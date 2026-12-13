@@ -1,6 +1,6 @@
 {
   "name": "nordinvoice-mcp",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "mcpName": "io.github.nordreg/nordinvoice-mcp",
   "description": "MCP server for NordInvoice: let Claude, Cursor and other AI assistants validate e-invoices, check Peppol receivers and look up GLNs.",
   "license": "MIT",

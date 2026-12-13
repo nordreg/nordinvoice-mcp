@@ -7,7 +7,7 @@ import { z } from 'zod'
 import { invoiceDraft } from './draft.js'
 import { confirmationCode, idempotencyKey, preview } from './send.js'
 
-export const VERSION = '0.1.2'
+export const VERSION = '0.1.3'
 
 const PROFILES = [
   'peppol-invoice',

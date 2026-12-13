@@ -31,9 +31,21 @@ There are two ways to connect. Both offer the same ten tools.
 
 ### Hosted: nothing to install
 
-Point your assistant at `https://nordinvoice.com/mcp` and send your key as a Bearer token. Files are passed as content instead of paths (XML text, or a PDF as base64).
+Point your assistant at `https://nordinvoice.com/mcp`. Files are passed as content instead of paths (XML text, or a PDF as base64).
+
+Assistants that support sign-in connect with **Sign in with NordInvoice**: you approve the connection on nordinvoice.com, choose test mode (nothing is ever delivered) or live, and there is no key to copy. Disconnect at any time under Dashboard › Overview › API keys.
+
+claude.ai and Claude Desktop: Settings › Connectors › Add custom connector, URL `https://nordinvoice.com/mcp`, then Connect.
 
 Claude Code:
+
+```bash
+claude mcp add --transport http nordinvoice https://nordinvoice.com/mcp
+```
+
+then run `/mcp` in Claude Code and choose Authenticate.
+
+With an API key instead, sent as a Bearer token. Claude Code:
 
 ```bash
 claude mcp add --transport http nordinvoice https://nordinvoice.com/mcp --header "Authorization: Bearer nord_test_..."
@@ -52,7 +64,7 @@ Cursor (`~/.cursor/mcp.json`):
 }
 ```
 
-Your key is passed to the NordInvoice API on every call and never stored by the MCP server.
+The key (yours, or the one issued when you signed in) is passed to the NordInvoice API on every call and never stored by the MCP server.
 
 ### Local: runs on your machine
 

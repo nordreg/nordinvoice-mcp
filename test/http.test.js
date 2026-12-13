@@ -59,10 +59,32 @@ test('no key or a malformed key is refused before anything runs', async () => {
   const none = await rpc({})
   assert.equal(none.status, 401)
   assert.match(none.headers.get('www-authenticate'), /^Bearer/)
+  // the pointer that lets clients offer "Sign in with NordInvoice"
+  assert.match(none.headers.get('www-authenticate'),
+    /resource_metadata="https:\/\/nordinvoice\.com\/\.well-known\/oauth-protected-resource\/mcp"/)
+  assert.doesNotMatch(none.headers.get('www-authenticate'), /invalid_token/)
   assert.match((await none.json()).error.message, /nordinvoice.com\/dashboard/)
   assert.equal((await rpc({ Authorization: 'Bearer sk-not-ours' })).status, 401)
   assert.equal((await rpc({ Authorization: 'nord_test_fake0001' })).status, 401)
   assert.equal(api.requests.length, before)
+})
+
+test('a well-formed key the API rejects is a 401 invalid_token, so the client signs in again', async () => {
+  const res = await rpc({ Authorization: 'Bearer nord_test_revokedkey1' })
+  assert.equal(res.status, 401)
+  assert.match(res.headers.get('www-authenticate'), /error="invalid_token"/)
+  assert.match((await res.json()).error.message, /Sign in again/)
+  // nothing beyond the key check reached the API
+  const last = api.requests.at(-1)
+  assert.equal(last.path, '/api/v1/usage')
+})
+
+test('an accepted key is checked once, then remembered', async () => {
+  const count = () => api.requests.filter((r) => r.path === '/api/v1/usage' && r.headers.authorization === 'Bearer nord_test_fake0042').length
+  const first = await rpc({ Authorization: 'Bearer nord_test_fake0042' })
+  assert.equal(first.status, 200)
+  await rpc({ Authorization: 'Bearer nord_test_fake0042' })
+  assert.equal(count(), 1)
 })
 
 test('only POST /mcp is served; health and CORS answer', async () => {
