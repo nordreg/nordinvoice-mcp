@@ -75,6 +75,32 @@ function describe(body: unknown): string {
   return method === 'tools/call' && typeof params?.name === 'string' ? `${method} ${params.name}` : method
 }
 
+/** Tool names called in this request; only names of the shape the server registers. */
+function toolCalls(body: unknown): string[] {
+  const messages = Array.isArray(body) ? body : [body]
+  return messages.flatMap((message) => {
+    if (!message || typeof message !== 'object') return []
+    const { method, params } = message as { method?: unknown; params?: { name?: unknown } }
+    const name = params?.name
+    return method === 'tools/call' && typeof name === 'string' && /^[a-z_]{1,64}$/.test(name) ? [name] : []
+  })
+}
+
+/**
+ * Ticket 153: one count per tool call for the owner's weekly MCP summary. Only the tool name
+ * travels, never arguments or results. Fire and forget: a failed count never fails the call.
+ */
+function reportToolCall(apiKey: string, tool: string): void {
+  baseFetch(`${API_URL}/api/v1/mcp/usage`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ tool }),
+    signal: AbortSignal.timeout(5000),
+  })
+    .then((response) => response.body?.cancel())
+    .catch(() => undefined)
+}
+
 function rpcError(res: ServerResponse, status: number, message: string, extraHeaders: Record<string, string> = {}): void {
   res.locals = message
   res.writeHead(status, { 'Content-Type': 'application/json', ...extraHeaders })
@@ -176,6 +202,7 @@ async function handleMcp(req: IncomingMessage, res: ServerResponse): Promise<voi
   })
   await server.connect(transport)
   await callerIp.run(clientIp(req), () => transport.handleRequest(req, res, body))
+  for (const tool of toolCalls(body)) reportToolCall(apiKey, tool)
 }
 
 const http = createHttpServer((req, res) => {

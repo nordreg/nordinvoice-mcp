@@ -98,6 +98,12 @@ claude mcp add nordinvoice --env NORDINVOICE_API_KEY=nord_test_... -- npx -y nor
 
 Add the same `mcpServers` block as for Claude Desktop to `~/.cursor/mcp.json`.
 
+## Try it on Glama
+
+[![nordreg/nordinvoice-mcp MCP server](https://glama.ai/mcp/servers/nordreg/nordinvoice-mcp/badges/score.svg)](https://glama.ai/mcp/servers/nordreg/nordinvoice-mcp)
+
+NordInvoice MCP is listed on [Glama](https://glama.ai/mcp/servers/nordreg/nordinvoice-mcp). There you can browse the tools, check the quality score and try the server online with the [MCP Inspector](https://glama.ai/mcp/inspector) before installing anything.
+
 ## Try it
 
 - "Is NL005526020B24 a valid VAT number?"

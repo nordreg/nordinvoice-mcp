@@ -125,6 +125,25 @@ test('calls carry the key and the caller IP to the API', async () => {
   assert.equal(call.headers['cf-connecting-ip'], '198.51.100.9')
 })
 
+test('each tool call is counted once for the weekly summary, with its name only', async () => {
+  // Other tests report too, and asynchronously: look only at this test's own key.
+  const mine = () => api.requests.filter((r) => r.path === '/api/v1/mcp/usage' && r.headers.authorization === 'Bearer nord_test_fake0002')
+  const client = await connect('nord_test_fake0002')
+  await client.listTools()
+  await client.callTool({ name: 'check_vat', arguments: { country_code: 'NL', vat_number: '123456789B01' } })
+  await client.close()
+  let counted = []
+  for (let i = 0; i < 50 && counted.length === 0; i++) {
+    counted = mine()
+    if (counted.length === 0) await new Promise((r) => setTimeout(r, 20))
+  }
+  await new Promise((r) => setTimeout(r, 100))
+  counted = mine()
+  assert.equal(counted.length, 1)
+  assert.equal(counted[0].method, 'POST')
+  assert.deepEqual(JSON.parse(counted[0].body), { tool: 'check_vat' })
+})
+
 test('parallel users keep their own key and IP', async () => {
   const [a, b] = await Promise.all([connect('nord_test_fake0001', '192.0.2.1'), connect('nord_live_fake0001', '192.0.2.2')])
   await Promise.all([
